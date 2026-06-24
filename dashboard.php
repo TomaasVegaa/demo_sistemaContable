@@ -5,7 +5,73 @@ if (!isset($_SESSION['logged_in']) || $_SESSION['logged_in'] !== true) {
     exit;
 }
 
-$pageTitle = "Panel Principal";
+// Redirect Sector Laboratorio since they don't have access to dashboard
+if ($_SESSION['role'] === 'Sector Laboratorio') {
+    header("Location: recepcion.php");
+    exit;
+}
+
+// Fallback initializations
+if (!isset($_SESSION['orders'])) {
+    $_SESSION['orders'] = [];
+}
+if (!isset($_SESSION['caja_moves'])) {
+    $_SESSION['caja_moves'] = [
+        ['id' => 1, 'concepto' => 'Cobro Prestaciones Laboratorio OSDE', 'tipo' => 'Ingreso', 'medio' => 'Transferencia', 'monto' => 450000, 'hora' => '10:45'],
+        ['id' => 2, 'concepto' => 'Pago Proveedor - Insumos Médicos', 'tipo' => 'Egreso', 'medio' => 'Transferencia', 'monto' => 250000, 'hora' => '11:15'],
+        ['id' => 3, 'concepto' => 'Cobro Consulta Particular Dr. Gómez', 'tipo' => 'Ingreso', 'medio' => 'Efectivo', 'monto' => 85000, 'hora' => '14:30'],
+        ['id' => 4, 'concepto' => 'Compra Artículos de Librería Oficina', 'tipo' => 'Egreso', 'medio' => 'Efectivo', 'monto' => 12500, 'hora' => '16:00'],
+        ['id' => 5, 'concepto' => 'Cobro Dr. Martínez Cta. Cte.', 'tipo' => 'Ingreso', 'medio' => 'Transferencia', 'monto' => 120000, 'hora' => '16:45']
+    ];
+}
+if (!isset($_SESSION['stock'])) {
+    $_SESSION['stock'] = [
+        1 => ['id' => 1, 'insumo' => 'Reactivo Hemograma (viales)', 'tipo' => 'Reactivo', 'stock' => 120, 'critico' => 30, 'unidad' => 'viales'],
+        2 => ['id' => 2, 'insumo' => 'Reactivo Glucemia (viales)', 'tipo' => 'Reactivo', 'stock' => 85, 'critico' => 20, 'unidad' => 'viales'],
+        3 => ['id' => 3, 'insumo' => 'Reactivo Colesterol Lipídico (viales)', 'tipo' => 'Reactivo', 'stock' => 18, 'critico' => 25, 'unidad' => 'viales'], 
+        4 => ['id' => 4, 'insumo' => 'Tiras Reactivas Orina (u)', 'tipo' => 'Consumible', 'stock' => 350, 'critico' => 100, 'unidad' => 'unidades'],
+        5 => ['id' => 5, 'insumo' => 'Agujas Descartables 21G (u)', 'tipo' => 'Consumible', 'stock' => 480, 'critico' => 150, 'unidad' => 'unidades'],
+        6 => ['id' => 6, 'insumo' => 'Tubo Ensayo EDTA (u)', 'tipo' => 'Consumible', 'stock' => 290, 'critico' => 80, 'unidad' => 'unidades']
+    ];
+}
+
+$orders = $_SESSION['orders'];
+$cajaMoves = $_SESSION['caja_moves'];
+$stock = $_SESSION['stock'];
+
+// 1. Calculate patient admissions today
+$totalPacientes = count($orders);
+
+// 2. Calculate dynamic stock critical items count
+$criticalStockAlerts = 0;
+foreach ($stock as $item) {
+    if ($item['stock'] < $item['critico']) {
+        $criticalStockAlerts++;
+    }
+}
+
+// 3. Calculate dynamic cash balance
+$totalIngresos = 0;
+$totalEgresos = 0;
+foreach ($cajaMoves as $move) {
+    if ($move['tipo'] === 'Ingreso') {
+        $totalIngresos += $move['monto'];
+    } else {
+        $totalEgresos += $move['monto'];
+    }
+}
+$saldoCaja = $totalIngresos - $totalEgresos;
+
+// 4. Calculate dynamic billing (coseguros + Obras sociales billable value)
+$totalBilling = 0;
+foreach ($orders as $ord) {
+    // Particular pays coseguro as full cost. Non-particular billing to O.S. = $4.500 * count(analisis)
+    $particularCost = $ord['coseguro'];
+    $osBilled = ($ord['obra_social'] !== 'Particular') ? count($ord['analisis']) * 4500 : 0;
+    $totalBilling += $particularCost + $osBilled;
+}
+
+$pageTitle = "Panel de Control Gerencial";
 $activePage = "dashboard";
 include 'includes/header.php';
 include 'includes/sidebar.php';
@@ -20,28 +86,20 @@ include 'includes/sidebar.php';
                 <i class="bi bi-list"></i>
             </button>
             <div class="ms-3">
-                <h4 class="fw-bold mb-0">Hola, <?php echo htmlspecialchars($_SESSION['role']); ?></h4>
-                <p class="text-muted mb-0" style="font-size: 0.85rem;">Bienvenido de nuevo al panel contable de CONFIMED</p>
-            </div>
-            <div class="ms-auto d-flex align-items-center gap-3">
-                <div class="position-relative cursor-pointer" onclick="showNotification('Notificaciones', 'No tienes nuevas notificaciones contables', 'warning')">
-                    <i class="bi bi-bell text-secondary fs-5"></i>
-                    <span class="position-absolute top-0 start-100 translate-middle p-1 bg-danger border border-light rounded-circle"></span>
-                </div>
-                <div class="vr"></div>
-                <span class="text-muted d-none d-md-inline" style="font-size: 0.9rem;"><?php echo date('d/m/Y'); ?></span>
+                <h4 class="fw-bold mb-0">Control Gerencial - CONFIMED</h4>
+                <p class="text-muted mb-0" style="font-size: 0.85rem;">Vista unificada: Laboratorio, control de inventario y balances financieros</p>
             </div>
         </div>
     </nav>
 
-    <!-- Main Content Row -->
+    <!-- Unified Dashboard Stats -->
     <div class="row">
-        <!-- Card: Total Facturado -->
+        <!-- Billing -->
         <div class="col-md-3 col-sm-6">
             <div class="stat-card blue">
                 <div class="stat-info">
                     <h6>Total Facturado (Mes)</h6>
-                    <h2>$4.450.000</h2>
+                    <h2>$<?php echo number_format($totalBilling, 0, ',', '.'); ?></h2>
                 </div>
                 <div class="stat-icon">
                     <i class="bi bi-file-earmark-check"></i>
@@ -49,25 +107,25 @@ include 'includes/sidebar.php';
             </div>
         </div>
 
-        <!-- Card: Honorarios pendientes -->
+        <!-- Patients admitted -->
         <div class="col-md-3 col-sm-6">
             <div class="stat-card teal">
                 <div class="stat-info">
-                    <h6>Saldo Cta. Cte. Clientes</h6>
-                    <h2>$1.240.000</h2>
+                    <h6>Pacientes Admitidos</h6>
+                    <h2><?php echo $totalPacientes; ?> órdenes</h2>
                 </div>
                 <div class="stat-icon">
-                    <i class="bi bi-graph-up-arrow"></i>
+                    <i class="bi bi-person-heart"></i>
                 </div>
             </div>
         </div>
 
-        <!-- Card: Caja Actual -->
+        <!-- Cash Register Balance -->
         <div class="col-md-3 col-sm-6">
             <div class="stat-card success">
                 <div class="stat-info">
-                    <h6>Caja Diaria</h6>
-                    <h2>$850.320</h2>
+                    <h6>Saldo Caja Diaria</h6>
+                    <h2>$<?php echo number_format($saldoCaja, 0, ',', '.'); ?></h2>
                 </div>
                 <div class="stat-icon">
                     <i class="bi bi-wallet2"></i>
@@ -75,15 +133,15 @@ include 'includes/sidebar.php';
             </div>
         </div>
 
-        <!-- Card: Proveedores pendientes -->
+        <!-- Stock Warnings -->
         <div class="col-md-3 col-sm-6">
-            <div class="stat-card danger">
+            <div class="stat-card <?php echo ($criticalStockAlerts > 0) ? 'danger' : 'blue'; ?>">
                 <div class="stat-info">
-                    <h6>Cta. Cte. Proveedores</h6>
-                    <h2>$640.000</h2>
+                    <h6>Alertas de Stock</h6>
+                    <h2><?php echo $criticalStockAlerts; ?> alertas</h2>
                 </div>
                 <div class="stat-icon">
-                    <i class="bi bi-file-earmark-diff"></i>
+                    <i class="bi bi-box-seam"></i>
                 </div>
             </div>
         </div>
@@ -94,8 +152,8 @@ include 'includes/sidebar.php';
         <div class="col-lg-8">
             <div class="card card-custom">
                 <div class="card-header-custom">
-                    <h5>Análisis de Ingresos por Unidad de Negocio</h5>
-                    <span class="badge bg-light text-dark">Primer Semestre 2026</span>
+                    <h5>Rendimiento Semanal del Laboratorio</h5>
+                    <span class="badge bg-light text-dark">Ingresos vs. Pacientes</span>
                 </div>
                 <div class="card-body-custom">
                     <canvas id="cashFlowChart" style="max-height: 300px;"></canvas>
@@ -105,103 +163,113 @@ include 'includes/sidebar.php';
         <div class="col-lg-4">
             <div class="card card-custom">
                 <div class="card-header-custom">
-                    <h5>Actividades Recientes</h5>
+                    <h5>Estado Crítico de Insumos</h5>
                 </div>
                 <div class="card-body-custom" style="max-height: 300px; overflow-y: auto;">
-                    <div class="d-flex align-items-start gap-3 mb-3 border-bottom pb-2">
-                        <div class="bg-light-primary rounded p-2 text-primary" style="background: rgba(15, 76, 129, 0.1);">
-                            <i class="bi bi-file-earmark-check-fill fs-5"></i>
+                    <?php 
+                    $hasCritical = false;
+                    foreach ($stock as $st): 
+                        if ($st['stock'] < $st['critico']):
+                            $hasCritical = true;
+                    ?>
+                        <div class="alert alert-danger d-flex align-items-center justify-content-between p-2 mb-2" style="font-size: 0.85rem; border-radius: 8px;">
+                            <div>
+                                <i class="bi bi-exclamation-octagon-fill text-danger me-1"></i>
+                                <strong><?php echo htmlspecialchars($st['insumo']); ?></strong>
+                            </div>
+                            <span class="badge bg-danger text-white">Stock: <?php echo $st['stock']; ?> / Ref: <?php echo $st['critico']; ?></span>
                         </div>
-                        <div>
-                            <h6 class="mb-1 fw-semibold text-dark">Nueva Factura A Emitida</h6>
-                            <p class="text-muted mb-0" style="font-size: 0.8rem;">Punto de Venta 0002. Obra Social OSDE. Monto: $450.000</p>
-                            <small class="text-secondary" style="font-size: 0.75rem;">Hace 10 min</small>
+                    <?php endif; endforeach; ?>
+                    
+                    <?php if (!$hasCritical): ?>
+                        <div class="text-center py-5 text-muted">
+                            <i class="bi bi-shield-check-fill text-success fs-1 mb-2 d-block"></i>
+                            El stock de insumos se encuentra en niveles adecuados.
                         </div>
-                    </div>
-                    <div class="d-flex align-items-start gap-3 mb-3 border-bottom pb-2">
-                        <div class="bg-light-success rounded p-2 text-success" style="background: rgba(46, 196, 182, 0.1);">
-                            <i class="bi bi-cash-stack fs-5"></i>
-                        </div>
-                        <div>
-                            <h6 class="mb-1 fw-semibold text-dark">Cobranza Registrada</h6>
-                            <p class="text-muted mb-0" style="font-size: 0.8rem;">Cliente: Dr. Martínez. Transferencia Bancaria: $120.000</p>
-                            <small class="text-secondary" style="font-size: 0.75rem;">Hace 1 hora</small>
-                        </div>
-                    </div>
-                    <div class="d-flex align-items-start gap-3 mb-3 border-bottom pb-2">
-                        <div class="bg-light-danger rounded p-2 text-danger" style="background: rgba(230, 57, 70, 0.1);">
-                            <i class="bi bi-box-arrow-down-left fs-5"></i>
-                        </div>
-                        <div>
-                            <h6 class="mb-1 fw-semibold text-dark">Pago de Proveedor Registrado</h6>
-                            <p class="text-muted mb-0" style="font-size: 0.8rem;">Proveedor: Droguería del Sol S.A. Pago: $250.000</p>
-                            <small class="text-secondary" style="font-size: 0.75rem;">Hace 3 horas</small>
-                        </div>
-                    </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Details Row -->
+    <!-- Recent Lab Activity -->
     <div class="row mt-2">
         <div class="col-lg-6">
             <div class="card card-custom">
                 <div class="card-header-custom">
-                    <h5>Control de Acceso y Sesión</h5>
+                    <h5>Últimos Pacientes Admitidos</h5>
                 </div>
-                <div class="card-body-custom">
-                    <p style="font-size: 0.9rem;">El sistema registra la actividad de los usuarios según el módulo al que acceden:</p>
-                    <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.85rem;">
-                        <thead>
-                            <tr class="table-light">
-                                <th>Usuario</th>
-                                <th>Sector</th>
-                                <th>Acción</th>
-                                <th>Fecha/Hora</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td><strong class="text-dark">admin</strong></td>
-                                <td><span class="badge bg-primary">Admin Gral.</span></td>
-                                <td>Consulta Cuenta Corriente</td>
-                                <td>Hoy 22:15</td>
-                            </tr>
-                            <tr>
-                                <td><strong class="text-dark">laboratorio_1</strong></td>
-                                <td><span class="badge bg-info">Laboratorio</span></td>
-                                <td>Apertura Caja Diaria</td>
-                                <td>Hoy 08:30</td>
-                            </tr>
-                            <tr>
-                                <td><strong class="text-dark">confimed_2</strong></td>
-                                <td><span class="badge bg-secondary">Confimed</span></td>
-                                <td>Emisión Factura B 0002-0012</td>
-                                <td>Ayer 18:45</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                <div class="card-body-custom p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                            <thead>
+                                <tr class="table-light">
+                                    <th>Paciente</th>
+                                    <th>Obra Social</th>
+                                    <th>Coseguro</th>
+                                    <th>Estado</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php 
+                                $recentOrders = array_slice(array_reverse($orders), 0, 4);
+                                if (count($recentOrders) === 0):
+                                ?>
+                                    <tr>
+                                        <td colspan="4" class="text-center text-muted py-3">No hay admisiones registradas hoy.</td>
+                                    </tr>
+                                <?php endif; ?>
+                                <?php foreach ($recentOrders as $ro): ?>
+                                    <tr>
+                                        <td><strong><?php echo htmlspecialchars($ro['paciente']); ?></strong></td>
+                                        <td><?php echo htmlspecialchars($ro['obra_social']); ?></td>
+                                        <td class="fw-semibold text-primary">$<?php echo number_format($ro['coseguro'], 2, ',', '.'); ?></td>
+                                        <td>
+                                            <?php if ($ro['estado'] === 'Pendiente'): ?>
+                                                <span class="badge bg-warning text-dark"><i class="bi bi-clock"></i> Pendiente</span>
+                                            <?php else: ?>
+                                                <span class="badge bg-success text-white"><i class="bi bi-check"></i> Procesado</span>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
+        
         <div class="col-lg-6">
             <div class="card card-custom">
                 <div class="card-header-custom">
-                    <h5>Vencimientos Impositivos Próximos</h5>
+                    <h5>Actividades Financieras Recientes</h5>
                 </div>
-                <div class="card-body-custom">
-                    <div class="alert alert-warning d-flex align-items-center gap-3 mb-2" role="alert" style="font-size: 0.85rem; border-radius: 8px;">
-                        <i class="bi bi-exclamation-triangle-fill fs-4 text-warning"></i>
-                        <div>
-                            <strong class="text-dark">Presentación Retenciones Sicore:</strong> Vence el 25/06/2026. Faltan 2 días para la exportación automática de TXT.
-                        </div>
-                    </div>
-                    <div class="alert alert-info d-flex align-items-center gap-3 mb-0" role="alert" style="font-size: 0.85rem; border-radius: 8px;">
-                        <i class="bi bi-info-circle-fill fs-4 text-info"></i>
-                        <div>
-                            <strong class="text-dark">Presentación Libro de IVA Digital:</strong> Vence el 05/07/2026. La consulta de comprobantes emitidos está consolidada en el módulo Impositivo.
-                        </div>
+                <div class="card-body-custom p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                            <thead>
+                                <tr class="table-light">
+                                    <th>Hora</th>
+                                    <th>Concepto</th>
+                                    <th class="text-end">Importe</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php 
+                                $recentCaja = array_slice($cajaMoves, 0, 4);
+                                foreach ($recentCaja as $rc):
+                                ?>
+                                    <tr>
+                                        <td><?php echo $rc['hora']; ?> hs</td>
+                                        <td><?php echo htmlspecialchars($rc['concepto']); ?></td>
+                                        <td class="text-end fw-semibold <?php echo ($rc['tipo'] === 'Ingreso') ? 'text-success' : 'text-danger'; ?>">
+                                            <?php echo ($rc['tipo'] === 'Ingreso') ? '+' : '-'; ?>$<?php echo number_format($rc['monto'], 2, ',', '.'); ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>

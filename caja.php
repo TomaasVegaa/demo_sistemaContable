@@ -5,19 +5,57 @@ if (!isset($_SESSION['logged_in']) || $_SESSION['logged_in'] !== true) {
     exit;
 }
 
+// Initialize session cash moves if not set
+if (!isset($_SESSION['caja_moves'])) {
+    $_SESSION['caja_moves'] = [
+        ['id' => 1, 'concepto' => 'Cobro Prestaciones Laboratorio OSDE', 'tipo' => 'Ingreso', 'medio' => 'Transferencia', 'monto' => 450000, 'hora' => '10:45'],
+        ['id' => 2, 'concepto' => 'Pago Proveedor - Insumos Médicos', 'tipo' => 'Egreso', 'medio' => 'Transferencia', 'monto' => 250000, 'hora' => '11:15'],
+        ['id' => 3, 'concepto' => 'Cobro Consulta Particular Dr. Gómez', 'tipo' => 'Ingreso', 'medio' => 'Efectivo', 'monto' => 85000, 'hora' => '14:30'],
+        ['id' => 4, 'concepto' => 'Compra Artículos de Librería Oficina', 'tipo' => 'Egreso', 'medio' => 'Efectivo', 'monto' => 12500, 'hora' => '16:00'],
+        ['id' => 5, 'concepto' => 'Cobro Dr. Martínez Cta. Cte.', 'tipo' => 'Ingreso', 'medio' => 'Transferencia', 'monto' => 120000, 'hora' => '16:45']
+    ];
+}
+
+// POST Action (New cash movement)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'create_move') {
+    $tipo = trim($_POST['tipo'] ?? 'Ingreso');
+    $medio = trim($_POST['medio'] ?? 'Efectivo');
+    $concepto = trim($_POST['concepto'] ?? '');
+    $monto = floatval($_POST['monto'] ?? 0);
+
+    if ($monto > 0 && !empty($concepto)) {
+        $new_caja_id = count($_SESSION['caja_moves']) > 0 ? max(array_column($_SESSION['caja_moves'], 'id')) + 1 : 1;
+        $_SESSION['caja_moves'][] = [
+            'id' => $new_caja_id,
+            'concepto' => $concepto,
+            'tipo' => $tipo,
+            'medio' => $medio,
+            'monto' => $monto,
+            'hora' => date('H:i')
+        ];
+        header("Location: caja.php?msg=created");
+        exit;
+    }
+}
+
+$cashMoves = array_reverse($_SESSION['caja_moves']); // Show newest first
+
+// Calculate daily stats dynamically
+$totalIngresos = 0;
+$totalEgresos = 0;
+foreach ($cashMoves as $move) {
+    if ($move['tipo'] === 'Ingreso') {
+        $totalIngresos += $move['monto'];
+    } else {
+        $totalEgresos += $move['monto'];
+    }
+}
+$saldoTotal = $totalIngresos - $totalEgresos;
+
 $pageTitle = "Control de Caja";
 $activePage = "caja";
 include 'includes/header.php';
 include 'includes/sidebar.php';
-
-// Mock cash moves
-$cashMoves = [
-    ['id' => 1, 'concepto' => 'Cobro Prestaciones Laboratorio OSDE', 'tipo' => 'Ingreso', 'medio' => 'Transferencia', 'monto' => 450000, 'hora' => '10:45'],
-    ['id' => 2, 'concepto' => 'Pago Proveedor - Insumos Médicos', 'tipo' => 'Egreso', 'medio' => 'Transferencia', 'monto' => 250000, 'hora' => '11:15'],
-    ['id' => 3, 'concepto' => 'Cobro Consulta Particular Dr. Gómez', 'tipo' => 'Ingreso', 'medio' => 'Efectivo', 'monto' => 85000, 'hora' => '14:30'],
-    ['id' => 4, 'concepto' => 'Compra Artículos de Librería Oficina', 'tipo' => 'Egreso', 'medio' => 'Efectivo', 'monto' => 12500, 'hora' => '16:00'],
-    ['id' => 5, 'concepto' => 'Cobro Dr. Martínez Cta. Cte.', 'tipo' => 'Ingreso', 'medio' => 'Transferencia', 'monto' => 120000, 'hora' => '16:45']
-];
 ?>
 
 <!-- Content Area -->
@@ -60,7 +98,7 @@ $cashMoves = [
             <div class="card card-custom h-100">
                 <div class="card-body-custom py-3">
                     <span class="text-muted d-block uppercase" style="font-size: 0.75rem;">INGRESOS DEL DÍA</span>
-                    <h4 class="fw-bold text-success mt-1 mb-0">$655.000,00</h4>
+                    <h4 class="fw-bold text-success mt-1 mb-0">$<?php echo number_format($totalIngresos, 2, ',', '.'); ?></h4>
                 </div>
             </div>
         </div>
@@ -69,7 +107,7 @@ $cashMoves = [
             <div class="card card-custom h-100">
                 <div class="card-body-custom py-3">
                     <span class="text-muted d-block uppercase" style="font-size: 0.75rem;">EGRESOS DEL DÍA</span>
-                    <h4 class="fw-bold text-danger mt-1 mb-0">$262.500,00</h4>
+                    <h4 class="fw-bold text-danger mt-1 mb-0">$<?php echo number_format($totalEgresos, 2, ',', '.'); ?></h4>
                 </div>
             </div>
         </div>
@@ -78,7 +116,7 @@ $cashMoves = [
             <div class="card card-custom h-100 bg-light border-0">
                 <div class="card-body-custom py-3">
                     <span class="text-muted d-block uppercase" style="font-size: 0.75rem;">SALDO TOTAL CAJA</span>
-                    <h4 class="fw-bold text-primary mt-1 mb-0">$392.500,00</h4>
+                    <h4 class="fw-bold text-primary mt-1 mb-0">$<?php echo number_format($saldoTotal, 2, ',', '.'); ?></h4>
                 </div>
             </div>
         </div>
@@ -142,48 +180,54 @@ $cashMoves = [
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body p-4">
-                <form id="formCaja">
+            <form action="caja.php" method="POST">
+                <input type="hidden" name="action" value="create_move">
+                <div class="modal-body p-4">
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label fw-semibold" style="font-size: 0.85rem;">Tipo de Operación</label>
-                            <select class="form-select form-control-custom" required>
+                            <select name="tipo" class="form-select form-control-custom" required>
                                 <option value="Ingreso">Ingreso (+)</option>
                                 <option value="Egreso">Egreso (-)</option>
                             </select>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold" style="font-size: 0.85rem;">Medio de Cobro/Pago</label>
-                            <select class="form-select form-control-custom" required>
+                            <select name="medio" class="form-select form-control-custom" required>
                                 <option value="Efectivo">Efectivo</option>
                                 <option value="Transferencia">Transferencia Bancaria</option>
-                                <option value="Debito">Tarjeta de Débito</option>
-                                <option value="Credito">Tarjeta de Crédito</option>
+                                <option value="Tarjeta de Débito">Tarjeta de Débito</option>
+                                <option value="Tarjeta de Crédito">Tarjeta de Crédito</option>
                             </select>
                         </div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-semibold" style="font-size: 0.85rem;">Concepto del Movimiento</label>
-                        <input type="text" class="form-control form-control-custom" placeholder="Ej. Pago de viáticos o Cobro consulta" required>
+                        <input type="text" name="concepto" class="form-control form-control-custom" placeholder="Ej. Pago de viáticos o Cobro consulta" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-semibold" style="font-size: 0.85rem;">Monto / Importe ($)</label>
-                        <input type="number" class="form-control form-control-custom" placeholder="Ej. 5000" min="1" required>
+                        <input type="number" name="monto" class="form-control form-control-custom" placeholder="Ej. 5000" min="1" required>
                     </div>
-                </form>
-            </div>
-            <div class="modal-footer border-0 bg-light p-3">
-                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
-                <button type="button" class="btn btn-primary-custom" onclick="
-                    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modalIngresoEgreso'));
-                    modal.hide();
-                    showNotification('Movimiento Registrado', 'El arqueo diario ha sido actualizado', 'success');
-                ">
-                    <i class="bi bi-save-fill me-1"></i> Registrar
-                </button>
-            </div>
+                </div>
+                <div class="modal-footer border-0 bg-light p-3">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary-custom">
+                        <i class="bi bi-save-fill me-1"></i> Registrar
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
 
 <?php include 'includes/footer.php'; ?>
+
+<!-- Toast alerts helper trigger -->
+<?php if (isset($_GET['msg']) && $_GET['msg'] === 'created'): ?>
+    <script>
+    document.addEventListener('DOMContentLoaded', function() {
+        showNotification('Movimiento Registrado', 'El arqueo diario ha sido actualizado', 'success');
+    });
+    </script>
+<?php endif; ?>

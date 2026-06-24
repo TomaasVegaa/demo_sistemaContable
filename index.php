@@ -1,9 +1,13 @@
 <?php
 session_start();
 
-// If already logged in, redirect to dashboard
+// If already logged in, redirect to appropriate page
 if (isset($_SESSION['logged_in']) && $_SESSION['logged_in'] === true) {
-    header("Location: dashboard.php");
+    if ($_SESSION['role'] === 'Sector Laboratorio') {
+        header("Location: recepcion.php");
+    } else {
+        header("Location: dashboard.php");
+    }
     exit;
 }
 
@@ -24,7 +28,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $_SESSION['logged_in'] = true;
         $_SESSION['username'] = $username;
         $_SESSION['role'] = $users[$username]['role'];
-        header("Location: dashboard.php");
+        
+        if ($users[$username]['role'] === 'Sector Laboratorio') {
+            header("Location: recepcion.php");
+        } else {
+            header("Location: dashboard.php");
+        }
         exit;
     } else {
         $error = 'Usuario o contraseña incorrectos.';

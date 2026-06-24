@@ -1,0 +1,4 @@
+# Ignore docx extraction files
+readme.docx
+readme.zip
+readme_extracted/
